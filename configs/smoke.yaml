@@ -1,0 +1,10 @@
+model: Qwen/Qwen2.5-1.5B-Instruct
+revision: 989aa7980e4cf806f80c7fef2b1adb7bc71aa306
+contexts: [512]
+examples: 3
+seed: 42
+device: cpu
+dtype: float32
+attention_backend: sdpa
+max_new_tokens: 24
+warmup: 1
