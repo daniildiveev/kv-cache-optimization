@@ -20,11 +20,18 @@ class BenchmarkConfig(BaseModel):
     device: str = Field(pattern=r"^(cpu|cuda:[0-9]+)$")
     dtype: Literal["float16", "float32"]
     attention_backend: Literal["sdpa", "eager"] = "sdpa"
+    prescale_query: bool = False
     policy: Literal["keep_all"] = "keep_all"
     batch_size: Literal[1] = 1
     max_new_tokens: int = Field(default=24, ge=2)
     warmup: PositiveInt = 1
     cpu_threads: PositiveInt = 2
+
+    @model_validator(mode="after")
+    def check_attention(self) -> Self:
+        if self.prescale_query and self.attention_backend != "eager":
+            raise ValueError("Query prescaling requires eager attention")
+        return self
 
     @field_validator("contexts")
     @classmethod

@@ -8,7 +8,8 @@ from gqa_lab.inference import decode_step, expected_bytes, kv_bytes, prefill
 @pytest.mark.parametrize("dtype,backend,device", [
     (torch.float32, "eager", "cpu"),
     (torch.float16, "sdpa", "cpu"),
-    pytest.param(torch.float16, "sdpa", "cuda:0",
+    (torch.float16, "eager", "cpu"),
+    pytest.param(torch.float16, "eager", "cuda:0",
                  marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")),
 ])
 @torch.inference_mode()
@@ -61,3 +62,43 @@ def test_qwen_1_5b_full_cache_tensor_bytes():
         k, v = [torch.empty(1, 2, 4096, 128, dtype=torch.float16) for _ in range(2)]
         cache.update(k, v, i)
     assert kv_bytes(cache) == 117440512 == 112 * 2**20
+
+
+def test_prescaled_eager_matches_fp32_on_overflowing_scores():
+    from types import SimpleNamespace
+    from transformers.models.qwen2.modeling_qwen2 import eager_attention_forward
+    from gqa_lab.inference import prescaled_qwen_eager
+
+    module = SimpleNamespace(num_key_value_groups=2, training=False)
+    q = torch.full((1, 2, 2, 128), 32.0, dtype=torch.float16)
+    k = torch.full((1, 1, 2, 128), 32.0, dtype=torch.float16)
+    k[:, :, 1] = -k[:, :, 1]
+    v = torch.randn(k.shape, dtype=torch.float16)
+    mask = torch.zeros(1, 1, 2, 2, dtype=torch.float16)
+    mask[:, :, 0, 1] = -torch.inf
+    scale = 128**-0.5
+    assert (q @ k.transpose(-2, -1)).isinf().any()
+    actual, _ = prescaled_qwen_eager(module, q, k, v, mask, scale)
+    ref, _ = eager_attention_forward(module, q.float(), k.float(), v.float(), mask.float(), scaling=scale)
+    torch.testing.assert_close(actual.float(), ref, rtol=0.001, atol=0.0005)
+
+
+def test_registered_eager_mask_and_decode_agree_with_native_qwen():
+    from gqa_lab.config import BenchmarkConfig
+    from gqa_lab.inference import attention_implementation
+
+    cfg = BenchmarkConfig.load("configs/week1.yaml")
+    name = attention_implementation(cfg)
+    config = Qwen2Config(hidden_size=32, intermediate_size=48, num_hidden_layers=2,
+                         num_attention_heads=4, num_key_value_heads=2, vocab_size=53,
+                         attn_implementation=name)
+    model = Qwen2ForCausalLM(config).eval()
+    ids = torch.arange(20).unsqueeze(0)
+    with torch.inference_mode():
+        actual = model(ids, use_cache=False).logits
+        _, state = prefill(model, ids[:, :-1])
+        step, _ = decode_step(model, ids[:, -1:], state)
+        model.set_attn_implementation("eager")
+        reference = model(ids, use_cache=False).logits
+    torch.testing.assert_close(actual, reference, rtol=1e-5, atol=1e-6)
+    torch.testing.assert_close(step, reference[:, -1], rtol=1e-5, atol=1e-6)

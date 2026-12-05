@@ -15,7 +15,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 from gqa_lab.config import BenchmarkConfig
 from gqa_lab.data import Example
 from gqa_lab.failures import failure_reason
-from gqa_lab.inference import decode_step, expected_bytes, kv_bytes, prefill
+from gqa_lab.inference import attention_implementation, decode_step, expected_bytes, kv_bytes, prefill
 from gqa_lab.provenance import SourceVersion
 from gqa_lab.runtime import runtime_info
 
@@ -30,19 +30,25 @@ def timed(device, function, *args):
     return result, (perf_counter_ns() - start) / 1e6
 
 
+def greedy_token(logits, stage):
+    if not torch.isfinite(logits).all().item():
+        raise FloatingPointError(f"Non-finite {stage} logits")
+    return logits.argmax(dim=-1, keepdim=True)
+
+
 @torch.inference_mode()
 def generate(model, ids, budget):
     (logits, state), prefill_ms = timed(ids.device, prefill, model, ids)
     size = kv_bytes(state.cache)
     if size != expected_bytes(model.config, ids.size(1), model.dtype):
         raise ValueError(f"Unexpected full KV payload for {ids.size(1)} tokens: {size} bytes")
-    token = logits.argmax(dim=-1, keepdim=True)
+    token = greedy_token(logits, "prefill")
     tokens = [token]
     durations = []
     for _ in range(budget - 1):
         (logits, state), ms = timed(ids.device, decode_step, model, token, state)
         durations.append(ms)
-        token = logits.argmax(dim=-1, keepdim=True)
+        token = greedy_token(logits, "decode")
         tokens.append(token)
     return torch.cat(tokens, dim=1)[0].tolist(), size, prefill_ms, durations
 
@@ -59,11 +65,16 @@ def execute(request: dict) -> dict:
     if device.type == "cuda":
         torch.cuda.set_device(device)
     tokenizer = AutoTokenizer.from_pretrained(cfg.model, revision=cfg.revision)
+    implementation = attention_implementation(cfg)
     model = AutoModelForCausalLM.from_pretrained(cfg.model, revision=cfg.revision,
                                                 dtype=getattr(torch, cfg.dtype), use_safetensors=True,
-                                                attn_implementation=cfg.attention_backend).to(device).eval()
+                                                attn_implementation=implementation).to(device).eval()
     if model.config._commit_hash != cfg.revision:
         raise ValueError(f"Loaded model does not match pinned revision {cfg.revision}")
+    if model.dtype != getattr(torch, cfg.dtype) or model.device != device:
+        raise RuntimeError(f"Unexpected model placement: {model.dtype} on {model.device}")
+    if model.config._attn_implementation != implementation:
+        raise RuntimeError(f"Unexpected attention backend: {model.config._attn_implementation}")
     examples = [Example(**data) for data in request["examples"]]
     inputs = [torch.tensor([ex.input_ids], device=device) for ex in examples]
     length = inputs[0].size(1)
@@ -98,7 +109,7 @@ def execute(request: dict) -> dict:
                         "decode_step_median_ms": median(decode_times),
                         "cuda_peak_allocated_bytes": torch.cuda.max_memory_allocated(device)
                         if device.type == "cuda" else 0},
-            "architecture": {"layers": shape.num_hidden_layers, "attention_heads": shape.num_attention_heads,
+            "architecture": {"attention_implementation": implementation, "layers": shape.num_hidden_layers, "attention_heads": shape.num_attention_heads,
                              "kv_heads": shape.num_key_value_heads,
                              "head_dim": getattr(shape, "head_dim", None) or shape.hidden_size // shape.num_attention_heads}}
 

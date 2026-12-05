@@ -3,7 +3,26 @@
 from dataclasses import dataclass
 
 import torch
+from transformers import AttentionInterface, AttentionMaskInterface
 from transformers.cache_utils import Cache
+from transformers.masking_utils import eager_mask
+from transformers.models.qwen2.modeling_qwen2 import eager_attention_forward
+
+
+def prescaled_qwen_eager(module, query, key, value, attention_mask, scaling, **kwargs):
+    # Some Qwen logits fit in float16 only after division by sqrt(head_dim).
+    # Scale Q before the dot product, then use the stock eager GQA/softmax path.
+    return eager_attention_forward(module, query * scaling, key, value, attention_mask,
+                                   scaling=1.0, **kwargs)
+
+
+def attention_implementation(cfg):
+    if not cfg.prescale_query:
+        return cfg.attention_backend
+    name = "qwen_eager_prescaled"
+    AttentionInterface.register(name, prescaled_qwen_eager)
+    AttentionMaskInterface.register(name, eager_mask)
+    return name
 
 
 @dataclass

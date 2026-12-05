@@ -59,10 +59,9 @@ def run_worker(request):
         return json.loads(result.read_text(encoding="utf-8"))
 
 
-def run_series(config: str | Path | BenchmarkConfig, *, output_dir="results"):
+def run_series(config: str | Path | BenchmarkConfig, *, output_dir="results", reuse=True):
     cfg = config if isinstance(config, BenchmarkConfig) else BenchmarkConfig.load(config)
     root = Path(output_dir).resolve()
-    uri = os.environ.get("MLFLOW_TRACKING_URI") or (root / "mlruns").as_uri()
     name = f"{cfg.model}/{cfg.policy}"
     series = name + "/" + "+".join(map(str, cfg.contexts))
     total = len(cfg.contexts)
@@ -74,7 +73,7 @@ def run_series(config: str | Path | BenchmarkConfig, *, output_dir="results"):
         session.start()
         with run_log(root / "logs") as log:
             log.info("Starting %s on %s", series, cfg.device)
-            tracker = Tracker(uri)
+            tracker = Tracker.for_output(root)
             runtime = probe(cfg.device)
             source = SourceVersion().tags()
             tokenizer = AutoTokenizer.from_pretrained(cfg.model, revision=cfg.revision)
@@ -82,7 +81,7 @@ def run_series(config: str | Path | BenchmarkConfig, *, output_dir="results"):
             for length in cfg.contexts:
                 examples = [make_example(tokenizer, cfg.seed, i, length) for i in range(cfg.examples)]
                 params = recipe(cfg, length, examples, runtime, source["gqa.source_sha256"])
-                rid = tracker.completed(digest(params), examples)
+                rid = tracker.completed(digest(params), examples) if reuse else None
                 if rid:
                     completed[length] = rid
                     log.info("Reused context=%d run_id=%s", length, rid)

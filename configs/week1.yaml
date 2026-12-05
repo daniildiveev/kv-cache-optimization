@@ -5,7 +5,8 @@ examples: 40
 seed: 42
 device: cuda:0
 dtype: float16
-attention_backend: sdpa
+attention_backend: eager
+prescale_query: true
 policy: keep_all
 batch_size: 1
 max_new_tokens: 24

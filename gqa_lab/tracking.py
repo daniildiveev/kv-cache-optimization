@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 from contextlib import contextmanager
 from dataclasses import asdict
 from hashlib import sha256
@@ -59,6 +60,10 @@ class Tracker:
         self.client = MlflowClient(tracking_uri=uri)
         self.experiment_id = self._experiment_id()
 
+    @classmethod
+    def for_output(cls, root):
+        return cls(os.environ.get("MLFLOW_TRACKING_URI") or (Path(root).resolve() / "mlruns").as_uri())
+
     def _experiment_id(self):
         name = "gqa-kv"
         experiment = self.client.get_experiment_by_name(name)
@@ -96,7 +101,8 @@ class Tracker:
     @contextmanager
     def attempt(self, series_id, params, source_tags):
         tags = {**source_tags, "gqa.protocol": digest(params), "gqa.series_id": series_id}
-        run = self.client.create_run(self.experiment_id, tags=tags, run_name=series_id)
+        run_name = f"{params['device_model']} / {params['dtype']} / {params['attention_backend']} / {series_id}"
+        run = self.client.create_run(self.experiment_id, tags=tags, run_name=run_name)
         rid = run.info.run_id
         try:
             self.log_params(rid, params)

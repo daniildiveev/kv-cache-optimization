@@ -46,6 +46,9 @@ def runtime_info(device: str) -> dict:
             "device": device, "platform": platform.system(), "cuda_build": torch.version.cuda}
     if device == "cpu":
         return {**info, "device_model": _cpu_model()}
+    if not torch.cuda.is_available():
+        raise RuntimeError(f"No CUDA device visible to {sys.executable} "
+                           f"(PyTorch {torch.__version__}, CUDA build {torch.version.cuda})")
     card = torch.cuda.get_device_properties(device)
     return {**info, "device_model": card.name, "gpu_bytes": card.total_memory,
             "gpu_uuid": str(getattr(card, "uuid", "")),
@@ -55,8 +58,11 @@ def runtime_info(device: str) -> dict:
 def probe(device: str) -> dict:
     if device == "cpu":
         return runtime_info(device)
-    raw = subprocess.check_output([sys.executable, "-P", "-m", "gqa_lab.runtime", device], text=True)
-    return json.loads(raw)
+    proc = subprocess.run([sys.executable, "-P", "-m", "gqa_lab.runtime", device],
+                          capture_output=True, text=True)
+    if proc.returncode:
+        raise RuntimeError(proc.stderr.strip() or f"CUDA probe exited with status {proc.returncode}")
+    return json.loads(proc.stdout)
 
 
 if __name__ == "__main__":
