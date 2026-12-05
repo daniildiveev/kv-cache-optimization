@@ -8,8 +8,9 @@ from gqa_lab.config import BenchmarkConfig
 from gqa_lab.tracking import digest, recipe
 
 
-def test_p6000_stage_order_and_timing_summary(monkeypatch, tmp_path):
-    probe = Mock(return_value={"device_model": "Quadro P6000", "compute_capability": "6.1"})
+@pytest.mark.parametrize(("gpu", "capability"), [("Quadro P6000", "6.1"), ("Quadro RTX 6000", "7.5")])
+def test_p6000_stage_order_and_timing_summary(monkeypatch, tmp_path, gpu, capability):
+    probe = Mock(return_value={"device_model": gpu, "compute_capability": capability})
     monkeypatch.setattr(p6000, "probe", probe)
     calls = []
 
@@ -25,7 +26,8 @@ def test_p6000_stage_order_and_timing_summary(monkeypatch, tmp_path):
     client = Mock()
     client.get_run.return_value.data.metrics = metrics
     monkeypatch.setattr(p6000.Tracker, "for_output", lambda _: SimpleNamespace(client=client))
-    report = p6000.run_p6000(output_dir=tmp_path, device="cuda:1", gpu_memory_limit_gib=12.5)
+    report = p6000.run_p6000(output_dir=tmp_path, device="cuda:1", gpu_memory_limit_gib=12.5,
+                             expected_gpu=gpu)
     probe.assert_called_once_with("cuda:1")
     assert calls == [
         ((256,), 1, "float16", 2, False),
@@ -34,6 +36,20 @@ def test_p6000_stage_order_and_timing_summary(monkeypatch, tmp_path):
     ]
     assert report["comparison_2048"]["float32"] == {"run_id": "run-3-2048", **metrics}
     assert report["trial_8192"] == "run-5-8192"
+    assert report["runtime"] == {"device_model": gpu, "compute_capability": capability}
+
+
+def test_rtx_requires_explicit_selection_and_correct_capability(monkeypatch):
+    bench = Mock()
+    monkeypatch.setattr(p6000, "run_series", bench)
+    runtime = {"device_model": "Quadro RTX 6000", "compute_capability": "7.5"}
+    monkeypatch.setattr(p6000, "probe", lambda _: runtime)
+    with pytest.raises(RuntimeError, match="Quadro RTX 6000"):
+        p6000.run_p6000()
+    runtime["compute_capability"] = "8.9"
+    with pytest.raises(RuntimeError, match="8.9"):
+        p6000.run_p6000(expected_gpu="Quadro RTX 6000")
+    bench.assert_not_called()
 
 
 def test_rejects_wrong_card_and_stops_after_failed_preflight(monkeypatch):
@@ -52,10 +68,10 @@ def test_rejects_wrong_card_and_stops_after_failed_preflight(monkeypatch):
 def test_gpu_and_precision_are_distinct_mlflow_protocols():
     cfg = BenchmarkConfig.load("configs/week1.yaml")
     protocols = set()
-    for gpu in ("Quadro P6000", "GTX 1660 Ti"):
+    for gpu in ("Quadro P6000", "Quadro RTX 6000", "GTX 1660 Ti"):
         for dtype in ("float32", "float16"):
             runtime = {"device_model": gpu, "cuda_build": "12.6", "torch": "2.7.1+cu126"}
             params = recipe(cfg.model_copy(update={"dtype": dtype}), 2048, [], runtime, "source")
             assert params["attention_backend"] == "eager" and params["dtype"] == dtype
             protocols.add(digest(params))
-    assert len(protocols) == 4
+    assert len(protocols) == 6
