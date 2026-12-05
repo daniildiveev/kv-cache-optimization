@@ -73,6 +73,25 @@ def test_endpoint_requires_https_and_secret():
         MonitorSettings(endpoint="https://monitor.test/v1/events")
 
 
+def test_monitor_uses_gqa_environment_on_shared_kernel(monkeypatch, tmp_path):
+    from gqa_lab.config import MonitorSettings
+
+    monkeypatch.setenv("MGS_KAN_MONITOR_ENDPOINT", "https://kan.test/events")
+    monkeypatch.setenv("MGS_KAN_MONITOR_TOKEN", "kan-token")
+    assert MonitorSettings().endpoint is None
+
+    monkeypatch.setenv("GQA_KV_MONITOR_ENDPOINT", "https://gqa.test/events")
+    monkeypatch.setenv("GQA_KV_MONITOR_TOKEN", "gqa-token")
+    monkeypatch.setenv("GQA_KV_MONITOR_DISK_PATH", str(tmp_path))
+    monkeypatch.setenv("GQA_KV_MONITOR_DISK_THRESHOLD_GIB", "4")
+    monkeypatch.setenv("GQA_KV_MONITOR_DISK_MARGIN_GIB", "0.5")
+    settings = MonitorSettings()
+    assert str(settings.endpoint) == "https://gqa.test/events"
+    assert settings.token.get_secret_value() == "gqa-token"
+    assert settings.disk_path == tmp_path.resolve()
+    assert settings.disk_threshold_gib == 4 and settings.disk_margin_gib == 0.5
+
+
 def test_stalled_transport_cannot_hold_up_training_or_shutdown(monkeypatch):
     from threading import Thread
     from gqa_lab.config import MonitorSettings

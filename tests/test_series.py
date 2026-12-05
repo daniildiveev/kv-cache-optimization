@@ -22,12 +22,14 @@ def test_resume_after_isolated_worker_oom(local_hub, tokenizer, tmp_path, monkey
     uri = (tmp_path / "mlruns").as_uri()
     original = subprocess.Popen
     workers, sent = [], []
-    monkeypatch.setenv("MGS_KAN_MONITOR_ENDPOINT", "https://monitor.test/events")
-    monkeypatch.setenv("MGS_KAN_MONITOR_TOKEN", "test-token")
+    monkeypatch.setenv("GQA_KV_MONITOR_ENDPOINT", "https://monitor.test/events")
+    monkeypatch.setenv("GQA_KV_MONITOR_TOKEN", "test-token")
+    monkeypatch.setenv("MGS_KAN_MONITOR_TOKEN", "other-project-token")
     monkeypatch.setattr(MonitorSession, "_post", lambda self, event: sent.append(event) or 204)
 
     def launch(args, *rest, **kwargs):
         if "gqa_lab.worker" in args:
+            assert "GQA_KV_MONITOR_TOKEN" not in kwargs["env"]
             assert "MGS_KAN_MONITOR_TOKEN" not in kwargs["env"]
             workers.append(args)
             if len(workers) == 2:

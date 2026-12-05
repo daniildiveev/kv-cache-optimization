@@ -13,7 +13,7 @@ from time import monotonic
 
 from transformers import AutoTokenizer
 
-from gqa_lab.config import BenchmarkConfig, MonitorSettings
+from gqa_lab.config import MONITOR_ENV_PREFIX, BenchmarkConfig, MonitorSettings
 from gqa_lab.data import make_example
 from gqa_lab.failures import WorkerFailed, failure_reason
 from gqa_lab.monitoring.client import MonitorSession
@@ -25,7 +25,9 @@ from gqa_lab.tracking import Tracker, digest, recipe
 
 def run_worker(request):
     cfg = request["config"]
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("MGS_KAN_MONITOR_")}
+    # A shared kernel can also hold credentials from an MGS-KAN session.
+    monitor_prefixes = (MONITOR_ENV_PREFIX, "MGS_KAN_MONITOR_")
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(monitor_prefixes)}
     if cfg["device"] == "cpu":
         env["CUDA_VISIBLE_DEVICES"] = ""
     for k in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):

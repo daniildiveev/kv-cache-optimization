@@ -108,7 +108,16 @@ print(runs)  # длина контекста → MLflow run_id
 
 ## Алерты
 
-Для существующего приёмника vps-metrics задайте в окружении обе переменные `MGS_KAN_MONITOR_ENDPOINT` (HTTPS URL приёма событий) и `MGS_KAN_MONITOR_TOKEN` (bearer-токен). Пересылкой сообщений в Telegram занимается приёмник. Без этих переменных benchmark работает локально. При необходимости клиент также принимает `MGS_KAN_MONITOR_DISK_PATH`, `MGS_KAN_MONITOR_DISK_THRESHOLD_GIB` и `MGS_KAN_MONITOR_DISK_MARGIN_GIB`.
+Для уведомлений в Telegram через vps-metrics задайте в окружении ядра обе переменные. Подставьте HTTPS-адрес своего приёмника и его bearer-токен.
+
+```dotenv
+GQA_KV_MONITOR_ENDPOINT=https://monitor.example.org/events
+GQA_KV_MONITOR_TOKEN=<токен-приёмника>
+```
+
+При обновлении замените в настройках дипломного проекта префикс `MGS_KAN_MONITOR_` на `GQA_KV_MONITOR_`, сохранив значения. Если используете `.env` рядом с ноутбуком, выполните `from dotenv import load_dotenv` и `load_dotenv(".env")` до запуска серии. По умолчанию уведомления выключены.
+
+Для контроля свободного места на диске задайте вместе `GQA_KV_MONITOR_DISK_PATH` (каталог) и `GQA_KV_MONITOR_DISK_THRESHOLD_GIB` (порог в ГиБ). Дополнительная переменная `GQA_KV_MONITOR_DISK_MARGIN_GIB` задаёт запас в ГиБ, по умолчанию 1.
 
 На серию создаётся один UUID. В событиях передаются число завершённых конфигураций и общий размер серии. Во время работы `series_id` содержит модель, политику и текущую длину, `grid_id` идентифицирует обе длины. При ошибке передаются конфигурация, run ID и причина, включая `cuda_oom`. Клиент отправляет heartbeat в фоновом потоке, ограничивает время ожидания доставки и повторяет терминальное событие при сбое.
 

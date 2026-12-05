@@ -1,4 +1,4 @@
-"""Validated benchmark configuration and the existing vps-metrics environment contract."""
+"""Benchmark configuration and GQA monitoring settings for vps-metrics."""
 
 from pathlib import Path
 from typing import Literal, Self
@@ -53,11 +53,14 @@ class BenchmarkConfig(BaseModel):
         return cls.model_validate(values)
 
 
+MONITOR_ENV_PREFIX = "GQA_KV_MONITOR_"
+
+
 class MonitorSettings(BaseSettings):
     """Set both endpoint and token to enable remote series alerts."""
 
     model_config = SettingsConfigDict(
-        env_prefix="MGS_KAN_MONITOR_", frozen=True, hide_input_in_errors=True,
+        env_prefix=MONITOR_ENV_PREFIX, frozen=True, hide_input_in_errors=True,
         allow_inf_nan=False,
     )
     endpoint: HttpUrl | None = None

@@ -11,7 +11,7 @@ from transformers import PreTrainedTokenizerFast, Qwen2Config, Qwen2ForCausalLM
 @pytest.fixture(autouse=True)
 def offline(monkeypatch):
     for key in list(os.environ):
-        if key.startswith("MGS_KAN_MONITOR_"):
+        if key.upper().startswith(("GQA_KV_MONITOR_", "MGS_KAN_MONITOR_")):
             monkeypatch.delenv(key)
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
 
