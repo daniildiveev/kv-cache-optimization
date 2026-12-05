@@ -1,0 +1,48 @@
+{
+  "run_id": "3525c967709c4ff6850a377bced17426",
+  "source_commit": "93f9e6b55ccf3ece0626316a2b276e86655cb9da",
+  "source_sha256": "2afc6564465cbf8a6e8655b112b7851a8dc01a3166f69e230a34e58779f68b74",
+  "data_sha256": "515acf675744b1e14bf03300755f2b5af3fd4099d8abb1c65da94608c1df569b",
+  "protocol": "d53be82ff40e6dfc44c1f770745dfe2a8ea8b7e1d42eb6810e42631cef2db6bd",
+  "config": {
+    "model": "Qwen/Qwen2.5-1.5B-Instruct",
+    "revision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+    "contexts": [
+      4096
+    ],
+    "examples": 40,
+    "seed": 42,
+    "device": "cuda:3",
+    "gpu_memory_limit_gib": null,
+    "dtype": "float16",
+    "attention_backend": "eager",
+    "prescale_query": true,
+    "policy": "keep_all",
+    "batch_size": 1,
+    "max_new_tokens": 24,
+    "warmup": 1,
+    "cpu_threads": 2
+  },
+  "runtime": {
+    "torch": "2.11.0",
+    "transformers": "4.57.6",
+    "device": "cuda:3",
+    "platform": "Linux",
+    "cuda_build": "12.9",
+    "cuda_initial_allocator_fraction": 1.0,
+    "device_model": "Quadro RTX 6000",
+    "gpu_bytes": 25189679104,
+    "gpu_uuid": "1938c940-70d0-408a-a87e-96e08f3aa6e9",
+    "compute_capability": "7.5",
+    "sm_count": 72
+  },
+  "metrics": {
+    "processed_examples": 40,
+    "exact_match": 0.95,
+    "kv_bytes_after_prefill": 117440512,
+    "cuda_peak_allocated_bytes": 4951043584,
+    "cuda_peak_reserved_bytes": 5429526528,
+    "prefill_median_ms": 460.6228845,
+    "decode_step_median_ms": 22.782835
+  }
+}
