@@ -119,11 +119,18 @@ def run_series(config: str | Path | BenchmarkConfig, *, output_dir="results", re
     return {length: completed[length] for length in cfg.contexts}
 
 
+def add_resource_arguments(parser):
+    parser.add_argument("--device", help="CUDA ordinal visible to this job, e.g. cuda:1")
+    parser.add_argument("--gpu-memory-limit-gib", type=float, help="PyTorch allocator limit per worker in GiB")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
+    add_resource_arguments(parser)
     args = parser.parse_args()
-    print(json.dumps(run_series(args.config), indent=2))
+    cfg = BenchmarkConfig.load(args.config, device=args.device, gpu_memory_limit_gib=args.gpu_memory_limit_gib)
+    print(json.dumps(run_series(cfg), indent=2))
 
 
 if __name__ == "__main__":

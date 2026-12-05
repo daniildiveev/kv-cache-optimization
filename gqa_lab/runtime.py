@@ -49,21 +49,60 @@ def runtime_info(device: str) -> dict:
     if not torch.cuda.is_available():
         raise RuntimeError(f"No CUDA device visible to {sys.executable} "
                            f"(PyTorch {torch.__version__}, CUDA build {torch.version.cuda})")
+    index = int(device.removeprefix("cuda:"))
+    count = torch.cuda.device_count()
+    if not 0 <= index < count:
+        raise ValueError(f"{device} is outside the visible CUDA range 0..{count - 1}")
     card = torch.cuda.get_device_properties(device)
+    # A worker may start with a site-wide allocator limit. Include it in timing identity.
+    get_fraction = getattr(torch.cuda, "get_per_process_memory_fraction", None)
+    if get_fraction is not None:
+        info["cuda_initial_allocator_fraction"] = min(1.0, get_fraction(device))
     return {**info, "device_model": card.name, "gpu_bytes": card.total_memory,
             "gpu_uuid": str(getattr(card, "uuid", "")),
             "compute_capability": f"{card.major}.{card.minor}", "sm_count": card.multi_processor_count}
 
 
-def probe(device: str) -> dict:
-    if device == "cpu":
-        return runtime_info(device)
-    proc = subprocess.run([sys.executable, "-P", "-m", "gqa_lab.runtime", device],
+def _gpu_inventory() -> list[dict]:
+    # CUDA supplies visible ordinals. Match optional driver readings by physical UUID.
+    free_mib = {}
+    with suppress(OSError, subprocess.SubprocessError):
+        output = subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=uuid,memory.free", "--format=csv,noheader,nounits"],
+            text=True, timeout=5, stderr=subprocess.DEVNULL,
+        )
+        for line in output.splitlines():
+            uuid, _, mib = line.partition(",")
+            if mib.strip().isdecimal():
+                free_mib[uuid.strip().upper().removeprefix("GPU-")] = int(mib)
+    rows = []
+    for index in range(torch.cuda.device_count()):
+        card = torch.cuda.get_device_properties(index)
+        uuid = str(getattr(card, "uuid", ""))
+        free = free_mib.get(uuid.upper().removeprefix("GPU-"))
+        rows.append({"device": f"cuda:{index}", "name": card.name, "uuid": uuid,
+                     "total_gib": round(card.total_memory / 2**30, 2),
+                     "free_gib": round(free / 1024, 2) if free is not None else None})
+    return rows
+
+
+def _probe_process(argument):
+    proc = subprocess.run([sys.executable, "-P", "-m", "gqa_lab.runtime", argument],
                           capture_output=True, text=True)
     if proc.returncode:
         raise RuntimeError(proc.stderr.strip() or f"CUDA probe exited with status {proc.returncode}")
     return json.loads(proc.stdout)
 
 
+def probe(device: str) -> dict:
+    return runtime_info(device) if device == "cpu" else _probe_process(device)
+
+
+def list_gpus() -> list[dict]:
+    """Inventory the devices visible to workers, using a short-lived subprocess."""
+    return _probe_process("--list-gpus")
+
+
 if __name__ == "__main__":
-    print(json.dumps(runtime_info(sys.argv[1])))
+    arg = sys.argv[1]
+    print(json.dumps(_gpu_inventory() if arg == "--list-gpus" else runtime_info(arg), indent=2))

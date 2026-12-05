@@ -17,7 +17,8 @@ class BenchmarkConfig(BaseModel):
     contexts: tuple[PositiveInt, ...] = Field(min_length=1)
     examples: int = Field(default=40, ge=1, le=40)
     seed: int = 42
-    device: str = Field(pattern=r"^(cpu|cuda:[0-9]+)$")
+    device: str = Field(pattern=r"^(cpu|cuda:(0|[1-9][0-9]*))$")
+    gpu_memory_limit_gib: float | None = Field(default=None, ge=2**-30, allow_inf_nan=False, strict=True)
     dtype: Literal["float16", "float32"]
     attention_backend: Literal["sdpa", "eager"] = "sdpa"
     prescale_query: bool = False
@@ -28,7 +29,9 @@ class BenchmarkConfig(BaseModel):
     cpu_threads: PositiveInt = 2
 
     @model_validator(mode="after")
-    def check_attention(self) -> Self:
+    def check_settings(self) -> Self:
+        if self.device == "cpu" and self.gpu_memory_limit_gib is not None:
+            raise ValueError("gpu_memory_limit_gib requires a CUDA device")
         if self.prescale_query and self.attention_backend != "eager":
             raise ValueError("Query prescaling requires eager attention")
         return self
@@ -41,8 +44,13 @@ class BenchmarkConfig(BaseModel):
         return lengths
 
     @classmethod
-    def load(cls, path: Path | str) -> Self:
-        return cls.model_validate(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
+    def load(cls, path: Path | str, *, device=None, gpu_memory_limit_gib=None) -> Self:
+        values = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+        if device is not None:
+            values["device"] = device
+        if gpu_memory_limit_gib is not None:
+            values["gpu_memory_limit_gib"] = gpu_memory_limit_gib
+        return cls.model_validate(values)
 
 
 class MonitorSettings(BaseSettings):

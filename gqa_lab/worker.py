@@ -53,6 +53,21 @@ def generate(model, ids, budget):
     return torch.cat(tokens, dim=1)[0].tolist(), size, prefill_ms, durations
 
 
+def configure_cuda(device: torch.device, limit_gib: float | None, initial_fraction: float) -> dict:
+    torch.cuda.set_device(device)
+    if limit_gib is None:
+        return {}
+    bypass_settings = ("PYTORCH_NO_CUDA_MEMORY_CACHING", "PYTORCH_NO_HIP_MEMORY_CACHING")
+    if any(os.environ.get(key) == "1" for key in bypass_settings):
+        raise ValueError("The GPU memory limit requires the PyTorch caching allocator")
+    _, total = torch.cuda.mem_get_info(device)
+    if limit_gib > total / 2**30:
+        raise ValueError(f"Limit {limit_gib:g} GiB exceeds {device} capacity ({total / 2**30:.2f} GiB)")
+    limit_bytes = min(int(limit_gib * 2**30), int(initial_fraction * total))
+    torch.cuda.set_per_process_memory_fraction(limit_bytes / total, device=device)
+    return {"cuda_allocator_limit_bytes": limit_bytes}
+
+
 def execute(request: dict) -> dict:
     cfg = BenchmarkConfig.model_validate(request["config"])
     device = torch.device(cfg.device)
@@ -60,10 +75,12 @@ def execute(request: dict) -> dict:
     torch.set_num_interop_threads(1)
     if SourceVersion().tags()["gqa.source_sha256"] != request["source_sha256"]:
         raise RuntimeError("Worker source differs from the runner's installed package")
-    if runtime_info(cfg.device) != request["runtime"]:
+    info = runtime_info(cfg.device)
+    if info != request["runtime"]:
         raise RuntimeError("Worker device or runtime changed after the series probe")
+    resources = {}
     if device.type == "cuda":
-        torch.cuda.set_device(device)
+        resources = configure_cuda(device, cfg.gpu_memory_limit_gib, info.get("cuda_initial_allocator_fraction", 1.0))
     tokenizer = AutoTokenizer.from_pretrained(cfg.model, revision=cfg.revision)
     implementation = attention_implementation(cfg)
     model = AutoModelForCausalLM.from_pretrained(cfg.model, revision=cfg.revision,
@@ -107,9 +124,11 @@ def execute(request: dict) -> dict:
     return {"metrics": {"exact_match": correct / len(inputs), "processed_examples": len(inputs),
                         "kv_bytes_after_prefill": size, "prefill_median_ms": median(prefill_times),
                         "decode_step_median_ms": median(decode_times),
+                        "cuda_peak_reserved_bytes": torch.cuda.max_memory_reserved(device)
+                        if device.type == "cuda" else 0,
                         "cuda_peak_allocated_bytes": torch.cuda.max_memory_allocated(device)
                         if device.type == "cuda" else 0},
-            "architecture": {"attention_implementation": implementation, "layers": shape.num_hidden_layers, "attention_heads": shape.num_attention_heads,
+            "architecture": {**resources, "attention_implementation": implementation, "layers": shape.num_hidden_layers, "attention_heads": shape.num_attention_heads,
                              "kv_heads": shape.num_key_value_heads,
                              "head_dim": getattr(shape, "head_dim", None) or shape.hidden_size // shape.num_attention_heads}}
 

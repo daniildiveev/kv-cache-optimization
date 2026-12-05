@@ -3,19 +3,19 @@
 import argparse
 import json
 
-from gqa_lab.benchmark import run_series
+from gqa_lab.benchmark import add_resource_arguments, run_series
 from gqa_lab.config import BenchmarkConfig
 from gqa_lab.runtime import probe
 from gqa_lab.tracking import Tracker
 
 
-def run_p6000(config="configs/week1.yaml", *, output_dir="results"):
-    cfg = BenchmarkConfig.load(config)
+def run_p6000(config="configs/week1.yaml", *, output_dir="results", device=None, gpu_memory_limit_gib=None):
+    cfg = BenchmarkConfig.load(config, device=device, gpu_memory_limit_gib=gpu_memory_limit_gib)
     if (not cfg.device.startswith("cuda:") or cfg.attention_backend != "eager"
             or cfg.dtype != "float16" or cfg.contexts != (2048, 4096)):
         raise ValueError("Expected the CUDA FP16 / eager baseline at 2048 and 4096 tokens")
     runtime = probe(cfg.device)
-    print(json.dumps(runtime, indent=2), flush=True)
+    print(json.dumps({**runtime, "gpu_memory_limit_gib": cfg.gpu_memory_limit_gib}, indent=2), flush=True)
     if "P6000" not in runtime["device_model"] or runtime["compute_capability"] != "6.1":
         raise RuntimeError(f"Select the Quadro P6000 GPU in JupyterLab; found {runtime['device_model']}")
 
@@ -37,11 +37,13 @@ def run_p6000(config="configs/week1.yaml", *, output_dir="results"):
     baseline = run_series(cfg, output_dir=output_dir)
     trial = cfg.model_copy(update={"contexts": (8192,), "examples": 1})
     trial_id = run_series(trial, output_dir=output_dir)[8192]
-    return {"runtime": runtime, "attention_backend": cfg.attention_backend, "preflight": preflight,
+    return {"runtime": runtime, "gpu_memory_limit_gib": cfg.gpu_memory_limit_gib,
+            "attention_backend": cfg.attention_backend, "preflight": preflight,
             "comparison_2048": comparison, "baseline": baseline, "trial_8192": trial_id}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="configs/week1.yaml")
-    print(json.dumps(run_p6000(parser.parse_args().config), indent=2))
+    add_resource_arguments(parser)
+    print(json.dumps(run_p6000(**vars(parser.parse_args())), indent=2))

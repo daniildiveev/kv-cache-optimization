@@ -17,7 +17,7 @@ from mlflow.exceptions import MlflowException
 from gqa_lab.failures import failure_reason
 
 METRICS = {"exact_match", "processed_examples", "kv_bytes_after_prefill",
-           "prefill_median_ms", "decode_step_median_ms", "cuda_peak_allocated_bytes"}
+           "prefill_median_ms", "decode_step_median_ms", "cuda_peak_allocated_bytes", "cuda_peak_reserved_bytes"}
 
 
 def digest(payload) -> str:

@@ -9,11 +9,13 @@ from gqa_lab.tracking import digest, recipe
 
 
 def test_p6000_stage_order_and_timing_summary(monkeypatch, tmp_path):
-    monkeypatch.setattr(p6000, "probe", lambda _: {"device_model": "Quadro P6000", "compute_capability": "6.1"})
+    probe = Mock(return_value={"device_model": "Quadro P6000", "compute_capability": "6.1"})
+    monkeypatch.setattr(p6000, "probe", probe)
     calls = []
 
     def run(cfg, *, output_dir, reuse=True):
         assert output_dir == tmp_path
+        assert cfg.device == "cuda:1" and cfg.gpu_memory_limit_gib == 12.5
         assert cfg.warmup >= 1 and cfg.batch_size == 1 and cfg.attention_backend == "eager"
         calls.append((cfg.contexts, cfg.examples, cfg.dtype, cfg.max_new_tokens, reuse))
         return {length: f"run-{len(calls)}-{length}" for length in cfg.contexts}
@@ -23,7 +25,8 @@ def test_p6000_stage_order_and_timing_summary(monkeypatch, tmp_path):
     client = Mock()
     client.get_run.return_value.data.metrics = metrics
     monkeypatch.setattr(p6000.Tracker, "for_output", lambda _: SimpleNamespace(client=client))
-    report = p6000.run_p6000(output_dir=tmp_path)
+    report = p6000.run_p6000(output_dir=tmp_path, device="cuda:1", gpu_memory_limit_gib=12.5)
+    probe.assert_called_once_with("cuda:1")
     assert calls == [
         ((256,), 1, "float16", 2, False),
         ((2048,), 3, "float16", 24, True), ((2048,), 3, "float32", 24, True),

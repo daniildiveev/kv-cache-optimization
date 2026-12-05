@@ -48,6 +48,22 @@ python -m gqa_lab.p6000 --config configs/week1.yaml
 
 В каждом измерении MLflow сохраняет `device_model`, `compute_capability`, `torch`, версию CUDA-сборки `cuda_build`, `dtype` и `attention_backend`. Модель GPU входит в хэш протокола и название run. Для отдельной серии на GTX 1660 Ti используется `python -m gqa_lab.benchmark --config configs/week1.yaml`. Результаты каждой карты можно выбрать фильтром MLflow по `params.device_model`.
 
+### Выбор GPU на общем узле
+
+После установки пакета выполните в терминале `python -m gqa_lab.runtime --list-gpus` или запустите ячейку списка GPU в ноутбуке. В списке видны локальный номер, модель, UUID, полная ёмкость и, при доступном `nvidia-smi`, свободная VRAM в ГиБ на момент запроса. При `CUDA_VISIBLE_DEVICES=2,1` первая из выделенных карт доступна процессу как `cuda:0`. Маску планировщика наследуют все worker. [Порядок нумерации CUDA](https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/environment-variables.html#cuda-visible-devices)
+
+В ноутбуке задайте `DEVICE` и `GPU_MEMORY_LIMIT_GIB`. Следующая команда задаёт те же настройки в терминале для второй видимой карты с потолком 12 ГиБ.
+
+```bash
+python -m gqa_lab.p6000 --device cuda:1 --gpu-memory-limit-gib 12
+```
+
+Эти же флаги доступны в `gqa_lab.benchmark`. Постоянные настройки — `device` и `gpu_memory_limit_gib` в YAML. Значения из CLI или ноутбука имеют приоритет. По умолчанию в YAML стоит `null`, дополнительный лимит выключен.
+
+Каждый worker устанавливает потолок для аллокатора PyTorch на выбранной GPU перед загрузкой модели. Лимит действует на prefill, decode и прогрев. Если PyTorch сообщает о более строгом начальном лимите процесса, worker сохраняет его. Драйвер, CUDA-контекст и выделения сторонних библиотек могут увеличить показание `nvidia-smi` сверх этого числа. Другие процессы могут занять свободную память в ходе серии, и тогда OOM возможен раньше достижения потолка. [Лимит аллокатора PyTorch](https://docs.pytorch.org/docs/stable/generated/torch.cuda.memory.set_per_process_memory_fraction.html)
+
+MLflow сохраняет номер CUDA-устройства, UUID, заданный `gpu_memory_limit_gib` и при активном лимите его размер в байтах (`cuda_allocator_limit_bytes`). Смена лимита создаёт другой протокол измерений для возобновления серии.
+
 В ноутбуке с тем же окружением вызовите ту же функцию. При запуске из другой директории передайте путь к YAML.
 
 ```python
@@ -77,6 +93,7 @@ print(runs)  # длина контекста → MLflow run_id
 | `processed_examples` | Число сохранённых строк |
 | `kv_bytes_after_prefill` | Сумма `numel × element_size` по реальным K и V всех слоёв |
 | `cuda_peak_allocated_bytes` | Пик памяти тензоров PyTorch с учётом весов, после сброса счётчика по окончании прогрева. На CPU записывается 0 |
+| `cuda_peak_reserved_bytes` | Пик памяти, зарезервированной аллокатором PyTorch после прогрева, включая кешированные блоки |
 | `prefill_median_ms` | Медиана времени prefill по примерам |
 | `decode_step_median_ms` | Медиана времени шага по всем измеренным шагам и примерам |
 
